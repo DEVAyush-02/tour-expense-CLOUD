@@ -59,6 +59,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #b9d8f0;border-color:#
 <span id="cloudStatus" style="font-size:12px;color:#d5e7f5">Local mode</span>
 <button id="cloudLogin" type="button" style="background:#fff;color:#123b63">Sign in with Google</button>
 <button id="cloudLogout" type="button" style="display:none;background:#dceaf5;color:#123b63">Sign out</button>
+<button id="cloudSync" type="button" style="background:#dceaf5;color:#123b63">Sync now</button>
 </div></div></header>
 <main>
 <section class="cards">
@@ -135,78 +136,140 @@ input:focus,select:focus,textarea:focus{outline:2px solid #b9d8f0;border-color:#
  </div></div>
 <script>
 
-// Cloud sync: keeps the original UI and localStorage data structure intact.
+const KEY='tourExpenseManager_v1';
+let data=JSON.parse(localStorage.getItem(KEY)||'null')||{A:[],B:[],C:[],fares:{A:{},B:{}},tour:{employee:'',empCode:'',designation:'',grade:'',place:'',statementNo:'',periodFrom:'',periodTo:'',advance:0}}; data.fares=data.fares||{A:{},B:{}}; data.routes=data.routes||{A:[],B:[]}; data.statements=data.statements||[]; data.statements.forEach(s=>{if(!s.id)s.id='s'+Math.random().toString(36).slice(2)+Date.now().toString(36)}); ['A','B','C'].forEach(k=>data[k].forEach(e=>{if(!e._id)e._id='e'+Math.random().toString(36).slice(2)+Date.now().toString(36)}));
+// Cloud sync layer. The original expense app data structure and features remain unchanged.
 const SUPABASE_URL = "https://gghhvcyssmsoldfvpred.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_IQ54_Mxprlwy5irkcQIpHA_cWEvbeHm";
 const cloudClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-let cloudUser = null, cloudReady = false, cloudTimer = null, cloudBusy = false;
-function cloudLabel(message){const el=document.getElementById('cloudStatus');if(el)el.textContent=message;}
+let cloudUser = null;
+let cloudReady = false;
+let cloudTimer = null;
+let cloudBusy = false;
+let cloudSaveQueued = false;
+let cloudLoading = false;
+
+function cloudLabel(message){
+ const el=document.getElementById('cloudStatus');
+ if(el)el.textContent=message;
+}
 function mergeById(localArr, cloudArr, idKey){
  const map=new Map();
- [...(cloudArr||[]),...(localArr||[])].forEach((v,i)=>{const id=v&&v[idKey]||`legacy-${i}-${JSON.stringify(v)}`;map.set(id,v);});
+ // Remote first, then local: local edits on this device take precedence for matching IDs.
+ [...(cloudArr||[]),...(localArr||[])].forEach((v,i)=>{
+  const id=v&&v[idKey] ? String(v[idKey]) : `legacy-${idKey}-${i}-${JSON.stringify(v)}`;
+  map.set(id,v);
+ });
  return [...map.values()];
 }
-function mergeAppData(local, remote){
+function mergeRoutes(localArr,cloudArr){
+ const map=new Map();
+ [...(cloudArr||[]),...(localArr||[])].forEach(r=>{
+  const key=[r?.from,r?.to].map(x=>String(x||'').trim().toLowerCase()).join('|');
+  if(key!=='|')map.set(key,{...(map.get(key)||{}),...r});
+ });
+ return [...map.values()];
+}
+function mergeAppData(local,remote){
  const out={...remote,...local};
  ['A','B','C'].forEach(k=>out[k]=mergeById(local[k],remote[k],'_id'));
  out.statements=mergeById(local.statements,remote.statements,'id');
  out.fares={A:{...(remote.fares?.A||{}),...(local.fares?.A||{})},B:{...(remote.fares?.B||{}),...(local.fares?.B||{})}};
- out.routes={A:mergeById(local.routes?.A,remote.routes?.A,'id'),B:mergeById(local.routes?.B,remote.routes?.B,'id')};
+ out.routes={A:mergeRoutes(local.routes?.A,remote.routes?.A),B:mergeRoutes(local.routes?.B,remote.routes?.B)};
  out.tour={...(remote.tour||{}),...(local.tour||{})};
  return out;
 }
 async function cloudSaveNow(){
- if(!cloudUser||!cloudReady||cloudBusy)return;
- cloudBusy=true;cloudLabel('Syncing…');
+ if(!cloudUser||!cloudReady)return;
+ if(!navigator.onLine){cloudLabel('Offline — changes saved on this device');return;}
+ if(cloudBusy){cloudSaveQueued=true;return;}
+ cloudBusy=true;
  try{
-  const {error}=await cloudClient.from('tour_app_state').upsert(
-   {user_id:cloudUser.id,state:data,updated_at:new Date().toISOString()},
-   {onConflict:'user_id'}
-  );
-  if(error)throw error;
+  do{
+   cloudSaveQueued=false;
+   cloudLabel('Syncing…');
+   const {error}=await cloudClient.from('tour_app_state').upsert(
+    {user_id:cloudUser.id,state:data,updated_at:new Date().toISOString()},
+    {onConflict:'user_id'}
+   );
+   if(error)throw error;
+  }while(cloudSaveQueued && cloudUser && navigator.onLine);
   cloudLabel('Cloud synced ✓');
- }catch(e){console.error('Cloud sync failed',e);cloudLabel('Sync error — local data safe');}
- finally{cloudBusy=false;}
+ }catch(e){
+  console.error('Cloud sync failed',e);
+  cloudLabel(navigator.onLine?'Sync error — local data safe':'Offline — changes saved on this device');
+ }finally{
+  cloudBusy=false;
+  if(cloudSaveQueued && cloudUser && navigator.onLine){cloudSaveQueued=false;setTimeout(cloudSaveNow,300);}
+ }
 }
 function scheduleCloudSave(){
  if(!cloudUser||!cloudReady)return;
- clearTimeout(cloudTimer);cloudLabel('Changes pending…');cloudTimer=setTimeout(cloudSaveNow,900);
+ clearTimeout(cloudTimer);
+ cloudLabel(navigator.onLine?'Changes pending…':'Offline — changes saved on this device');
+ if(navigator.onLine)cloudTimer=setTimeout(cloudSaveNow,700);
 }
 async function cloudLoad(){
- cloudReady=false;cloudLabel('Loading cloud…');
+ if(!cloudUser||cloudLoading)return;
+ cloudLoading=true;cloudReady=false;cloudLabel('Loading cloud…');
  try{
-  const {data:row,error}=await cloudClient.from('tour_app_state').select('state').eq('user_id',cloudUser.id).maybeSingle();
+  const userAtStart=cloudUser.id;
+  const {data:row,error}=await cloudClient.from('tour_app_state').select('state').eq('user_id',userAtStart).maybeSingle();
   if(error)throw error;
-  if(row&&row.state){
-    data=mergeAppData(data,row.state);
-  }
-  // Persist merged local + cloud records to the user's cloud account.
+  if(!cloudUser||cloudUser.id!==userAtStart)return;
+  if(row&&row.state)data=mergeAppData(data,row.state);
   localStorage.setItem(KEY,JSON.stringify(data));
   render();
   cloudReady=true;
-  await cloudSaveNow();
- }catch(e){console.error('Cloud load failed',e);cloudLabel('Cloud load failed — local data safe');}
+  if(navigator.onLine)await cloudSaveNow();
+  else cloudLabel('Offline — changes saved on this device');
+ }catch(e){
+  console.error('Cloud load failed',e);
+  cloudLabel('Cloud load failed — local data safe');
+ }finally{cloudLoading=false;}
 }
 async function cloudSignIn(){
  const {error}=await cloudClient.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});
  if(error){cloudLabel('Login error');alert('Google sign-in failed: '+error.message);}
 }
-async function cloudSignOut(){await cloudClient.auth.signOut();cloudUser=null;cloudReady=false;document.getElementById('cloudLogin').style.display='';document.getElementById('cloudLogout').style.display='none';cloudLabel('Local mode');}
+async function cloudSignOut(){
+ const {error}=await cloudClient.auth.signOut();
+ if(error){alert('Sign out failed: '+error.message);return;}
+ cloudUser=null;cloudReady=false;clearTimeout(cloudTimer);
+ document.getElementById('cloudLogin').style.display='';
+ document.getElementById('cloudLogout').style.display='none';
+ cloudLabel('Local mode');
+}
+async function cloudManualSync(){
+ if(!cloudUser){alert('Please sign in with Google first.');return;}
+ if(!navigator.onLine){cloudLabel('Offline — changes saved on this device');return;}
+ if(!cloudReady){await cloudLoad();return;}
+ await cloudSaveNow();
+}
 document.getElementById('cloudLogin').addEventListener('click',cloudSignIn);
 document.getElementById('cloudLogout').addEventListener('click',cloudSignOut);
-cloudClient.auth.onAuthStateChange(async(_event,session)=>{
+document.getElementById('cloudSync').addEventListener('click',cloudManualSync);
+cloudClient.auth.onAuthStateChange((_event,session)=>{
  cloudUser=session?.user||null;
  document.getElementById('cloudLogin').style.display=cloudUser?'none':'';
  document.getElementById('cloudLogout').style.display=cloudUser?'':'none';
- if(cloudUser)await cloudLoad();else{cloudReady=false;cloudLabel('Local mode');}
+ if(cloudUser){setTimeout(()=>cloudLoad(),0);}
+ else{cloudReady=false;cloudLabel('Local mode');}
 });
-cloudClient.auth.getSession().then(({data:sessionData})=>{
+cloudClient.auth.getSession().then(({data:sessionData,error})=>{
+ if(error){console.error(error);cloudLabel('Login status unavailable');return;}
  const session=sessionData?.session;
- if(session){cloudUser=session.user;document.getElementById('cloudLogin').style.display='none';document.getElementById('cloudLogout').style.display='';cloudLoad();}
+ if(session){
+  cloudUser=session.user;
+  document.getElementById('cloudLogin').style.display='none';
+  document.getElementById('cloudLogout').style.display='';
+  cloudLoad();
+ }
 });
+window.addEventListener('online',()=>{if(cloudUser){cloudLabel('Back online — syncing…');if(cloudReady)cloudSaveNow();else cloudLoad();}});
+window.addEventListener('offline',()=>{if(cloudUser)cloudLabel('Offline — changes saved on this device');});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloudUser&&cloudReady&&navigator.onLine)cloudSaveNow();});
 
-const KEY='tourExpenseManager_v1';
-let data=JSON.parse(localStorage.getItem(KEY)||'null')||{A:[],B:[],C:[],fares:{A:{},B:{}},tour:{employee:'',empCode:'',designation:'',grade:'',place:'',statementNo:'',periodFrom:'',periodTo:'',advance:0}}; data.fares=data.fares||{A:{},B:{}}; data.routes=data.routes||{A:[],B:[]}; data.statements=data.statements||[]; data.statements.forEach(s=>{if(!s.id)s.id='s'+Math.random().toString(36).slice(2)+Date.now().toString(36)}); ['A','B','C'].forEach(k=>data[k].forEach(e=>{if(!e._id)e._id='e'+Math.random().toString(36).slice(2)+Date.now().toString(36)}));
 let tab='A',editing=null;
 const defs={
  A:[

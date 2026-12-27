@@ -1,24 +1,22 @@
-Tour Expense Manager — Original UI + Cloud Sync
+Tour Expense Manager — Cloud-enabled build
 
-This version preserves the original Tour Expense Manager interface and localStorage schema (tourExpenseManager_v1).
-It connects to the configured Supabase project using the publishable key and the existing tour_app_state table with RLS.
+This build preserves the existing Tour Expense Manager layout and expense features.
+Cloud additions:
+- Google sign-in / sign-out
+- Automatic cloud sync after changes
+- Sync now control
+- Offline changes remain saved in this browser and sync when the device reconnects
+- Cloud sync is tied to the signed-in Google account
 
-Deploy:
-1. Upload index.html to the EXISTING tour-expense- GitHub repository, replacing its index.html.
-2. Before replacing, keep the current live index.html as a separate copy in GitHub history or download it locally.
-3. Ensure Supabase Auth URL Configuration allows:
-   https://devayush-02.github.io/tour-expense-/
-   https://devayush-02.github.io/tour-expense-/**
-4. Google OAuth callback remains:
-   https://gghhvcyssmsoldfvpred.supabase.co/auth/v1/callback
+Supabase configuration expected:
+Project URL: https://gghhvcyssmsoldfvpred.supabase.co
+Table: public.tour_app_state
+Columns: user_id (uuid primary key), state (jsonb), updated_at (timestamptz)
+Row Level Security: authenticated users can select/insert/update only their own user_id row.
 
-Data behavior:
-- Existing browser-local records are retained.
-- After Google sign-in, local and cloud entries are merged by stable IDs and saved to the signed-in user's cloud row.
-- This version uses localStorage plus online cloud saves. It does not implement a durable offline sync queue.
-- Keep an exported JSON backup before replacing the live file, even though app data is designed to remain in the same browser origin.
-- Test with a backup/duplicate browser profile first if possible.
+Deployment:
+Replace index.html in the tour-expense-CLOUD GitHub repository with this index.html and commit the change.
+Keep the GitHub Pages URL unchanged:
+https://devayush-02.github.io/tour-expense-CLOUD/
 
-Security:
-- Only publishable key is embedded. Never add service_role/secret keys or Google Client Secret to this HTML.
-- Row Level Security must remain enabled on public.tour_app_state with user_id = auth.uid() policies.
+Note: The app was syntax-checked, but a full live browser/device test still needs to be done after deployment.
