@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10243a">
+<title>Tour Expense Manager — Cloud</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--navy:#10243a;--blue:#1769aa;--bg:#f3f6fa;--line:#dce4ed;--ink:#172536;--muted:#64748b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:var(--navy);color:white;padding:18px max(16px,calc((100% - 1050px)/2));display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:20px;margin:0}main{max-width:1050px;margin:22px auto;padding:0 14px}.panel{background:white;border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px;box-shadow:0 3px 14px #14263b0a}
+button{border:0;border-radius:9px;padding:10px 14px;background:var(--blue);color:white;font-weight:650;cursor:pointer}button.secondary{background:#e8eef5;color:var(--navy)}button.danger{background:#b42318}button:disabled{opacity:.55;cursor:not-allowed}
+input,select,textarea{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;background:white}
+label{display:block;font-size:13px;color:#475569;margin-bottom:5px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.wide{grid-column:1/-1}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.tabs button{background:#e8eef5;color:var(--navy)}.tabs button.active{background:var(--blue);color:white}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stat{background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:12px}.stat small{color:var(--muted)}.stat strong{display:block;font-size:20px;margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line);vertical-align:top}th{color:#526174;background:#f8fafc}
+.muted{color:var(--muted)}.hidden{display:none!important}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.status{font-size:13px;color:#dbeafe}.pill{font-size:12px;padding:4px 8px;border-radius:20px;background:#e8f3ff;color:#14558a}
+@media(max-width:700px){.grid{grid-template-columns:1fr 1fr}.stats{grid-template-columns:1fr 1fr}header{padding:14px}main{margin:12px auto}.panel{padding:14px}table{display:block;overflow-x:auto;white-space:nowrap}}
+</style></head>
+<body>
+<header><div><h1>Tour Expense Manager</h1><div class="status">Fresh cloud version · Google sign-in · Sync across devices</div></div><div class="row"><span id="userLabel" class="status">Not signed in</span><button id="loginBtn">Sign in with Google</button><button id="logoutBtn" class="secondary hidden">Sign out</button></div></header>
+<main>
+<section id="loginInfo" class="panel"><h2>Welcome</h2><p class="muted">Sign in with your Google account to store your tour expenses securely in your Supabase account and access them from your phone or laptop.</p><button id="loginBtn2">Continue with Google</button></section>
+<div id="app" class="hidden">
+<section class="panel">
+<div class="row"><h2 style="margin:0">Tour dashboard</h2><span id="syncStatus" class="pill">Connecting…</span></div>
+<div class="stats" style="margin-top:14px">
+<div class="stat"><small>Travel (A)</small><strong id="sumA">₹0</strong></div><div class="stat"><small>Local (B)</small><strong id="sumB">₹0</strong></div><div class="stat"><small>Purchase (C)</small><strong id="sumC">₹0</strong></div><div class="stat"><small>Net payable</small><strong id="net">₹0</strong></div>
+</div>
+<div class="grid" style="margin-top:14px"><div><label>Advance taken (₹)</label><input id="advance" type="number" min="0" value="0"></div><div><label>Tour / statement title</label><input id="tourTitle" placeholder="e.g. Bareilly service visit"></div><div style="display:flex;align-items:end"><button id="saveMeta" class="secondary">Save details</button></div></div>
+</section>
+<section class="panel">
+<div class="tabs"><button class="active" data-tab="A">A · City travel</button><button data-tab="B">B · Local conveyance</button><button data-tab="C">C · Purchase / misc.</button><button data-tab="history">Submitted history</button></div>
+<div id="formA">
+<h3>City-to-city travel</h3><div class="grid">
+<div><label>Date</label><input id="aDate" type="date"></div><div><label>Job card no.</label><input id="aJob"></div><div><label>Mode</label><select id="aMode"><option>Train</option><option>Bus</option><option>Taxi</option><option>Flight</option><option>Other</option></select></div>
+<div><label>From</label><input id="aFrom"></div><div><label>Departure time</label><input id="aDep" type="time"></div><div><label>To</label><input id="aTo"></div>
+<div><label>Arrival time</label><input id="aArr" type="time"></div><div><label>Class</label><input id="aClass" placeholder="Sleeper / 3AC"></div><div><label>Fare (₹)</label><input id="aFare" type="number" min="0"></div>
+<div><label>Hotel (₹)</label><input id="aHotel" type="number" min="0" value="0"></div><div><label>Room rent (₹)</label><input id="aRoom" type="number" min="0" value="0"></div><div><label>Boarding allowance (₹)</label><input id="aBoard" type="number" min="0" value="0"></div>
+<div class="wide"><label>Remarks</label><input id="aRemarks"></div></div><p><button id="addA">Add travel expense</button></p>
+</div>
+<div id="formB" class="hidden"><h3>Local conveyance</h3><div class="grid">
+<div><label>Date</label><input id="bDate" type="date"></div><div><label>Mode</label><select id="bMode"><option>Bike</option><option>Auto</option><option>Taxi</option><option>Bus</option><option>Other</option></select></div><div><label>Kilometres</label><input id="bKm" type="number" min="0" step=".1"></div>
+<div><label>From</label><input id="bFrom"></div><div><label>To</label><input id="bTo"></div><div><label>Amount (₹)</label><input id="bAmount" type="number" min="0"></div>
+<div><label>Purpose</label><select id="bPurpose"><option>BD</option><option>PMS</option><option>Installation</option><option>Service</option><option>Collection</option><option>Other</option></select></div><div class="wide"><label>Remarks</label><input id="bRemarks"></div></div><p class="muted">Bike estimate: ₹4.50 × KM. Amount can be edited.</p><p><button id="addB">Add local expense</button></p>
+</div>
+<div id="formC" class="hidden"><h3>Purchase and miscellaneous</h3><div class="grid">
+<div><label>Date</label><input id="cDate" type="date"></div><div><label>Expense type</label><select id="cType"><option>Purchase</option><option>Miscellaneous</option><option>Other</option></select></div><div><label>Amount (₹)</label><input id="cAmount" type="number" min="0"></div>
+<div><label>Purchase item</label><input id="cItem"></div><div><label>Bill no.</label><input id="cBill"></div><div><label>Job card no.</label><input id="cJob"></div>
+<div class="wide"><label>Description</label><input id="cDesc"></div></div><p><button id="addC">Add purchase / misc.</button></p>
+</div>
+<div id="formHistory" class="hidden"><h3>Submitted statement history</h3><p class="muted">Submitted statements are stored with your account.</p><div id="historyList"></div></div>
+</section>
+<section class="panel" id="entriesPanel"><div class="row"><h3 style="margin:0">Current tour entries</h3><div><button id="submitStatement">Submit statement</button></div></div><div id="entries"></div></section>
+</div>
+</main>
+<script>
+const SUPABASE_URL = "https://gghhvcyssmsoldfvpred.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_IQ54_Mxprlwy5irkcQIpHA_cWEvbeHm";
+const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+let user=null, state={expenses:[],history:[],advance:0,tourTitle:""};
+const $=id=>document.getElementById(id), money=n=>"₹"+(Number(n)||0).toLocaleString("en-IN",{maximumFractionDigits:2});
+const val=id=>$(id).value, num=id=>Number(val(id))||0, today=new Date().toISOString().slice(0,10);
+["aDate","bDate","cDate"].forEach(id=>$(id).value=today);
+function setStatus(t){$("syncStatus").textContent=t}
+function total(cat){return state.expenses.filter(x=>x.category===cat).reduce((s,x)=>s+(Number(x.amount)||0),0)}
+function render(){
+ $("sumA").textContent=money(total("A"));$("sumB").textContent=money(total("B"));$("sumC").textContent=money(total("C"));
+ $("net").textContent=money(total("A")+total("B")+total("C")-Number(state.advance||0));
+ $("advance").value=state.advance||0;$("tourTitle").value=state.tourTitle||"";
+ $("entries").innerHTML=state.expenses.length?`<table><thead><tr><th>Date</th><th>Category</th><th>Details</th><th>Amount</th><th></th></tr></thead><tbody>${state.expenses.map(x=>`<tr><td>${esc(x.date||"")}</td><td>${x.category}</td><td>${esc(x.description||"")}</td><td>${money(x.amount)}</td><td><button class="danger" onclick="removeEntry('${x.id}')">Delete</button></td></tr>`).join("")}</tbody></table>`:"<p class='muted'>No entries added yet.</p>";
+ $("historyList").innerHTML=state.history.length?state.history.map(h=>`<div class="stat" style="margin:8px 0"><b>${esc(h.title||"Submitted statement")}</b><div>${esc(h.date||"")} · ${money(h.total)}</div><small>${h.count||0} entries</small></div>`).join(""):"<p class='muted'>No submitted statements yet.</p>";
+}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+async function sync(){
+ if(!user)return;setStatus("Syncing…");
+ const {error}=await client.from("tour_app_state").upsert({user_id:user.id,state,updated_at:new Date().toISOString()},{onConflict:"user_id"});
+ if(error){setStatus("Sync error");console.error(error);alert("Cloud sync failed: "+error.message)}else setStatus("Cloud synced ✓");
+}
+let saveTimer;function scheduleSave(){render();setStatus("Changes pending…");clearTimeout(saveTimer);saveTimer=setTimeout(sync,700)}
+async function loadCloud(){
+ setStatus("Loading cloud…");
+ const {data,error}=await client.from("tour_app_state").select("state").eq("user_id",user.id).maybeSingle();
+ if(error){setStatus("Load error");alert("Could not load cloud data: "+error.message);return}
+ if(data?.state)state={...state,...data.state};
+ render();setStatus("Cloud synced ✓");
+}
+async function login(){const {error}=await client.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+location.pathname}});if(error)alert(error.message)}
+$("loginBtn").onclick=login;$("loginBtn2").onclick=login;
+$("logoutBtn").onclick=async()=>{await client.auth.signOut();location.reload()};
+client.auth.onAuthStateChange(async(_event,session)=>{user=session?.user||null;$("userLabel").textContent=user?.email||"Not signed in";$("loginBtn").classList.toggle("hidden",!!user);$("logoutBtn").classList.toggle("hidden",!user);$("loginInfo").classList.toggle("hidden",!!user);$("app").classList.toggle("hidden",!user);if(user)await loadCloud()});
+client.auth.getSession().then(({data})=>{if(data.session){user=data.session.user;$("userLabel").textContent=user.email;$("loginBtn").classList.add("hidden");$("logoutBtn").classList.remove("hidden");$("loginInfo").classList.add("hidden");$("app").classList.remove("hidden");loadCloud()}});
+function add(category,date,amount,description,details){state.expenses.push({id:crypto.randomUUID(),category,date,amount,description,details,createdAt:new Date().toISOString()});scheduleSave()}
+$("addA").onclick=()=>{let amount=num("aFare")+num("aHotel")+num("aRoom")+num("aBoard");add("A",val("aDate"),amount,`${val("aFrom")} → ${val("aTo")} · ${val("aMode")} · Job ${val("aJob")}`,{job:val("aJob"),from:val("aFrom"),departure:val("aDep"),to:val("aTo"),arrival:val("aArr"),mode:val("aMode"),class:val("aClass"),fare:num("aFare"),hotel:num("aHotel"),room:num("aRoom"),boarding:num("aBoard"),remarks:val("aRemarks")})};
+$("addB").onclick=()=>{let km=num("bKm"),amount=num("bAmount");if(val("bMode")==="Bike"&&!amount)amount=km*4.5;add("B",val("bDate"),amount,`${val("bFrom")} → ${val("bTo")} · ${val("bMode")} · ${km} km · ${val("bPurpose")}`,{mode:val("bMode"),from:val("bFrom"),to:val("bTo"),km,purpose:val("bPurpose"),remarks:val("bRemarks")})};
+$("addC").onclick=()=>add("C",val("cDate"),num("cAmount"),`${val("cType")} · ${val("cItem")} · ${val("cDesc")} · Bill ${val("cBill")}`,{type:val("cType"),item:val("cItem"),description:val("cDesc"),bill:val("cBill"),job:val("cJob")});
+window.removeEntry=id=>{state.expenses=state.expenses.filter(x=>x.id!==id);scheduleSave()};
+$("saveMeta").onclick=()=>{state.advance=num("advance");state.tourTitle=val("tourTitle");scheduleSave()};
+$("advance").onchange=()=>{state.advance=num("advance");scheduleSave()};
+$("submitStatement").onclick=async()=>{if(!state.expenses.length){alert("No expenses to submit.");return}if(!confirm("Submit this statement? Submitted entries will move to history and be removed from current entries."))return;let totalAmount=state.expenses.reduce((s,x)=>s+Number(x.amount||0),0);state.history.unshift({id:crypto.randomUUID(),title:state.tourTitle||"Tour statement",date:today,total:totalAmount,count:state.expenses.length,expenses:state.expenses,advance:state.advance});state.expenses=[];state.advance=0;state.tourTitle="";render();await sync();alert("Statement submitted and synced.")};
+document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));["A","B","C","history"].forEach(k=>{$("form"+(k==="history"?"History":k)).classList.toggle("hidden",b.dataset.tab!==k)});$("entriesPanel").classList.toggle("hidden",b.dataset.tab==="history")});
+</script></body></html>
