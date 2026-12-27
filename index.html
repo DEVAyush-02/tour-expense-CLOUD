@@ -137,7 +137,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #b9d8f0;border-color:#
 <script>
 
 const KEY='tourExpenseManager_v1';
-let data=JSON.parse(localStorage.getItem(KEY)||'null')||{A:[],B:[],C:[],fares:{A:{},B:{}},tour:{employee:'',empCode:'',designation:'',grade:'',place:'',statementNo:'',periodFrom:'',periodTo:'',advance:0}}; data.fares=data.fares||{A:{},B:{}}; data.routes=data.routes||{A:[],B:[]}; data.statements=data.statements||[]; data.statements.forEach(s=>{if(!s.id)s.id='s'+Math.random().toString(36).slice(2)+Date.now().toString(36)}); ['A','B','C'].forEach(k=>data[k].forEach(e=>{if(!e._id)e._id='e'+Math.random().toString(36).slice(2)+Date.now().toString(36)}));
+let data=JSON.parse(localStorage.getItem(KEY)||'null')||{A:[],B:[],C:[],fares:{A:{},B:{}},tour:{employee:'',empCode:'',designation:'',grade:'',place:'',statementNo:'',periodFrom:'',periodTo:'',advance:0}}; data.fares=data.fares||{A:{},B:{}}; data.routes=data.routes||{A:[],B:[]}; data.statements=data.statements||[]; data._deletedIds=data._deletedIds||{A:[],B:[],C:[]}; ['A','B','C'].forEach(k=>data._deletedIds[k]=data._deletedIds[k]||[]); data.statements.forEach(s=>{if(!s.id)s.id='s'+Math.random().toString(36).slice(2)+Date.now().toString(36)}); ['A','B','C'].forEach(k=>data[k].forEach(e=>{if(!e._id)e._id='e'+Math.random().toString(36).slice(2)+Date.now().toString(36)}));
 // Cloud sync layer. The original expense app data structure and features remain unchanged.
 const SUPABASE_URL = "https://gghhvcyssmsoldfvpred.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_IQ54_Mxprlwy5irkcQIpHA_cWEvbeHm";
@@ -153,12 +153,12 @@ function cloudLabel(message){
  const el=document.getElementById('cloudStatus');
  if(el)el.textContent=message;
 }
-function mergeById(localArr, cloudArr, idKey){
+function mergeById(localArr, cloudArr, idKey, deletedIds=[]){
  const map=new Map();
  // Remote first, then local: local edits on this device take precedence for matching IDs.
  [...(cloudArr||[]),...(localArr||[])].forEach((v,i)=>{
   const id=v&&v[idKey] ? String(v[idKey]) : `legacy-${idKey}-${i}-${JSON.stringify(v)}`;
-  map.set(id,v);
+  if(!deletedIds.includes(id))map.set(id,v);
  });
  return [...map.values()];
 }
@@ -172,7 +172,12 @@ function mergeRoutes(localArr,cloudArr){
 }
 function mergeAppData(local,remote){
  const out={...remote,...local};
- ['A','B','C'].forEach(k=>out[k]=mergeById(local[k],remote[k],'_id'));
+ // Keep deletion markers from both devices so an old cloud copy cannot resurrect a deleted entry.
+ out._deletedIds={A:[],B:[],C:[]};
+ ['A','B','C'].forEach(k=>{
+  out._deletedIds[k]=[...new Set([...(remote._deletedIds?.[k]||[]),...(local._deletedIds?.[k]||[])].map(String))];
+  out[k]=mergeById(local[k],remote[k],'_id',out._deletedIds[k]);
+ });
  out.statements=mergeById(local.statements,remote.statements,'id');
  out.fares={A:{...(remote.fares?.A||{}),...(local.fares?.A||{})},B:{...(remote.fares?.B||{}),...(local.fares?.B||{})}};
  out.routes={A:mergeRoutes(local.routes?.A,remote.routes?.A),B:mergeRoutes(local.routes?.B,remote.routes?.B)};
@@ -400,7 +405,7 @@ function editEntry(i){
  populateRouteLists();wireFieldListeners();applyRouteSuggestion();applyFareSuggestion();applyBikeRate();
  window.scrollTo({top:0,behavior:'smooth'});
 }
-function deleteEntry(i){if(confirm('Delete this entry?')){data[tab].splice(i,1);persist()}}
+function deleteEntry(i){if(confirm('Delete this entry?')){const entry=data[tab][i];if(entry&&entry._id){data._deletedIds=data._deletedIds||{A:[],B:[],C:[]};data._deletedIds[tab]=data._deletedIds[tab]||[];if(!data._deletedIds[tab].includes(String(entry._id)))data._deletedIds[tab].push(String(entry._id));}data[tab].splice(i,1);persist()}}
 function render(){
  const a=filteredEntries('A'),b=filteredEntries('B'),c=filteredEntries('C');
  document.getElementById('sumA').textContent=money(sum('A',a));document.getElementById('sumB').textContent=money(sum('B',b));document.getElementById('sumC').textContent=money(sum('C',c));document.getElementById('grand').textContent=money(sum('A',a)+sum('B',b)+sum('C',c));

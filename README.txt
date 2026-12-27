@@ -1,22 +1,5 @@
-Tour Expense Manager — Cloud-enabled build
+Tour Expense Manager — cloud deletion sync fix
 
-This build preserves the existing Tour Expense Manager layout and expense features.
-Cloud additions:
-- Google sign-in / sign-out
-- Automatic cloud sync after changes
-- Sync now control
-- Offline changes remain saved in this browser and sync when the device reconnects
-- Cloud sync is tied to the signed-in Google account
+Replace the existing index.html in the tour-expense-CLOUD GitHub repository with this index.html and commit the change. Keep the existing Supabase project, table, RLS policies, Google OAuth and GitHub Pages settings unchanged.
 
-Supabase configuration expected:
-Project URL: https://gghhvcyssmsoldfvpred.supabase.co
-Table: public.tour_app_state
-Columns: user_id (uuid primary key), state (jsonb), updated_at (timestamptz)
-Row Level Security: authenticated users can select/insert/update only their own user_id row.
-
-Deployment:
-Replace index.html in the tour-expense-CLOUD GitHub repository with this index.html and commit the change.
-Keep the GitHub Pages URL unchanged:
-https://devayush-02.github.io/tour-expense-CLOUD/
-
-Note: The app was syntax-checked, but a full live browser/device test still needs to be done after deployment.
+This update adds deletion markers so deleted expense entries remain deleted across devices and are not reintroduced by cloud merging. Existing app UI and expense features are retained.
