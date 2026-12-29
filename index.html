@@ -155,10 +155,14 @@ function cloudLabel(message){
 }
 function mergeById(localArr, cloudArr, idKey, deletedIds=[]){
  const map=new Map();
- // Remote first, then local: local edits on this device take precedence for matching IDs.
+ // Resolve edits by their modification timestamp, not by which device loaded last.
  [...(cloudArr||[]),...(localArr||[])].forEach((v,i)=>{
   const id=v&&v[idKey] ? String(v[idKey]) : `legacy-${idKey}-${i}-${JSON.stringify(v)}`;
-  if(!deletedIds.includes(id))map.set(id,v);
+  if(deletedIds.includes(id))return;
+  const previous=map.get(id);
+  const previousTime=Date.parse(previous?._updatedAt||'')||0;
+  const currentTime=Date.parse(v?._updatedAt||'')||0;
+  if(!previous || currentTime>=previousTime)map.set(id,v);
  });
  return [...map.values()];
 }
@@ -248,8 +252,9 @@ async function cloudSignOut(){
 async function cloudManualSync(){
  if(!cloudUser){alert('Please sign in with Google first.');return;}
  if(!navigator.onLine){cloudLabel('Offline — changes saved on this device');return;}
- if(!cloudReady){await cloudLoad();return;}
- await cloudSaveNow();
+ // Always pull first so edits/deletions made on another device are applied here.
+ cloudReady=false;
+ await cloudLoad();
 }
 document.getElementById('cloudLogin').addEventListener('click',cloudSignIn);
 document.getElementById('cloudLogout').addEventListener('click',cloudSignOut);
@@ -271,9 +276,9 @@ cloudClient.auth.getSession().then(({data:sessionData,error})=>{
   cloudLoad();
  }
 });
-window.addEventListener('online',()=>{if(cloudUser){cloudLabel('Back online — syncing…');if(cloudReady)cloudSaveNow();else cloudLoad();}});
+window.addEventListener('online',()=>{if(cloudUser){cloudLabel('Back online — syncing…');cloudReady=false;cloudLoad();}});
 window.addEventListener('offline',()=>{if(cloudUser)cloudLabel('Offline — changes saved on this device');});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloudUser&&cloudReady&&navigator.onLine)cloudSaveNow();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloudUser&&navigator.onLine){cloudReady=false;cloudLoad();}});
 
 let tab='A',editing=null;
 const defs={
@@ -291,7 +296,7 @@ function money(n){return '₹'+(Number(n)||0).toLocaleString('en-IN',{maximumFra
 function dateInRange(e){const d=e.date||'';const f=document.getElementById('filterFrom')?.value||'';const t=document.getElementById('filterTo')?.value||'';return (!f||d>=f)&&(!t||d<=t)}
 function isActive(e){return !e._statementId}
 function filteredEntries(k,includeSubmitted=false){return data[k].filter(e=>dateInRange(e)&&(includeSubmitted||isActive(e)))}
-function sum(k,entries=data[k]){return entries.reduce((s,e)=>s+Number(k==='A'?e.fare||0:e.amount||0),0)}
+function sum(k,entries=data[k]){return entries.reduce((s,e)=>s+(k==='A'?(Number(e.fare)||0)+(Number(e.roomRent)||0)+(Number(e.boarding)||0):(Number(e.amount)||0)),0)}
 function setQuickRange(which){
  const now=new Date(),iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
  let from='',to=iso(now);
@@ -397,7 +402,7 @@ function saveCurrentFare(){
  data.fares[tab][key]=Number(amount);persist();populateRouteLists();
  document.getElementById('fareHint').textContent='Usual fare saved. It will be suggested next time for this same route.';
 }
-function saveEntry(ev){ev.preventDefault();let obj={};new FormData(ev.target).forEach((v,k)=>obj[k]=v);if(tab==='B'&&obj.mode==='Bike'){obj.amount=(Number(obj.kms||0)*4.5).toFixed(2)}rememberRoute(tab,obj);if(editing){obj._id=data[tab][editing.index]._id;obj._statementId=data[tab][editing.index]._statementId;data[tab][editing.index]=obj}else{obj._id='e'+Math.random().toString(36).slice(2)+Date.now().toString(36);data[tab].push(obj)}persist();resetForm()}
+function saveEntry(ev){ev.preventDefault();let obj={};new FormData(ev.target).forEach((v,k)=>obj[k]=v);if(tab==='B'&&obj.mode==='Bike'){obj.amount=(Number(obj.kms||0)*4.5).toFixed(2)}rememberRoute(tab,obj);if(editing){obj._id=data[tab][editing.index]._id;obj._statementId=data[tab][editing.index]._statementId;obj._createdAt=data[tab][editing.index]._createdAt||new Date().toISOString();data[tab][editing.index]=obj}else{obj._id='e'+Math.random().toString(36).slice(2)+Date.now().toString(36);obj._createdAt=new Date().toISOString();data[tab].push(obj)}obj._updatedAt=new Date().toISOString();persist();resetForm()}
 function editEntry(i){
  editing={index:i};
  document.getElementById('fields').innerHTML=defs[tab].map(fieldHtml).join('');
